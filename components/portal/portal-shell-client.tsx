@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, User, CalendarCheck, BarChart3, CalendarDays, Megaphone, Wallet, LogOut } from 'lucide-react'
+import { LayoutDashboard, User, CalendarCheck, BarChart3, CalendarDays, Megaphone, Wallet, ListChecks, BookOpen, LogOut } from 'lucide-react'
 import { Logo } from '@/components/brand/logo'
 import { createClient } from '@/lib/supabase/client'
 import { NotificationCenter } from '@/components/app/notification-center'
@@ -16,6 +16,8 @@ const items = [
   ['Timetable', '/portal/timetable', CalendarDays],
   ['Announcements', '/portal/announcements', Megaphone],
   ['Fees', '/portal/fees', Wallet],
+  ['Quizzes', '/portal/quizzes', ListChecks],
+  ['Study materials', '/portal/materials', BookOpen],
 ] as const
 
 function initialsOf(name: string) {
