@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getUserContext } from '@/lib/supabase/user-context'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { hasPermission } from '@/lib/permissions'
-import { organizationSuspendedResponse } from '@/lib/billing-gate'
+import { getOrganizationBillingState } from '@/lib/billing-gate'
 import { sendAbsenceAlerts } from '@/lib/absence-alerts'
 
 // POST { date: "YYYY-MM-DD", studentIds?: string[], force?: boolean }
@@ -11,8 +11,12 @@ export async function POST(request: Request) {
   const context = await getUserContext()
   if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 })
   if (!hasPermission(context, 'absences')) return NextResponse.json({ error: 'You do not have access to absence alerts.' }, { status: 403 })
-  const suspended = await organizationSuspendedResponse()
-  if (suspended) return suspended
+
+  // Organisations suspended for an unpaid bill cannot send alerts.
+  const billing = await getOrganizationBillingState(context.organization.id, context.organization.plan)
+  if (billing.kind === 'suspended') {
+    return NextResponse.json({ error: 'Your organisation is suspended because of an unpaid bill. The owner can pay from the billing page to reactivate it.' }, { status: 402 })
+  }
 
   const body = (await request.json().catch(() => null)) as { date?: string; studentIds?: unknown; force?: boolean } | null
   const date = String(body?.date ?? '')
