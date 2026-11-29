@@ -14,6 +14,10 @@ import {
   FileBarChart,
   Settings,
   Store,
+  ListChecks,
+  BookOpen,
+  UserX,
+  Receipt,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -95,6 +99,24 @@ export const appNav: NavGroup[] = [
         icon: CalendarDays,
         description: 'Weekly class schedule.',
       },
+      {
+        title: 'Quizzes',
+        href: '/quizzes',
+        icon: ListChecks,
+        description: 'Online MCQ tests that mark themselves.',
+      },
+      {
+        title: 'Study materials',
+        href: '/materials',
+        icon: BookOpen,
+        description: 'Notes, PDFs and class videos.',
+      },
+      {
+        title: 'Absent track',
+        href: '/absences',
+        icon: UserX,
+        description: 'Follow up absent students and alert parents.',
+      },
     ],
   },
   {
@@ -105,6 +127,12 @@ export const appNav: NavGroup[] = [
         href: '/fees',
         icon: Wallet,
         description: 'Invoices, payments and dues.',
+      },
+      {
+        title: 'Expenses',
+        href: '/expenses',
+        icon: Receipt,
+        description: 'Track what the center spends.',
       },
       {
         title: 'Announcements',
