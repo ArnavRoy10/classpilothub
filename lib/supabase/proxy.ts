@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
   const pathname = request.nextUrl.pathname
-  const protectedRoute = pathname === '/dashboard' || ['/students', '/teachers', '/batches', '/attendance', '/tests', '/results', '/timetable', '/fees', '/announcements', '/reports', '/settings', '/communications', '/portal', '/founder', '/admin'].some((route) => pathname === route || pathname.startsWith(`${route}/`))
+  const protectedRoute = pathname === '/dashboard' || ['/students', '/teachers', '/batches', '/attendance', '/tests', '/results', '/timetable', '/fees', '/announcements', '/reports', '/settings', '/communications', '/quizzes', '/materials', '/absences', '/expenses', '/portal', '/founder', '/admin'].some((route) => pathname === route || pathname.startsWith(`${route}/`))
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
