@@ -12,6 +12,7 @@ export default function robots(): MetadataRoute.Robots {
           '/api/', '/admin', '/founder', '/portal', '/dashboard', '/students', '/teachers',
           '/batches', '/attendance', '/tests', '/results', '/timetable', '/fees',
           '/announcements', '/reports', '/settings', '/communications', '/onboarding', '/auth',
+          '/quizzes', '/materials', '/absences', '/expenses',
         ],
       },
     ],
