@@ -29,6 +29,10 @@ export const STAFF_SECTIONS: SectionDef[] = [
   { key: 'communications', label: 'Communications', href: '/communications', description: 'Send messages' },
   { key: 'reports', label: 'Reports', href: '/reports', description: 'Financial and academic reports' },
   { key: 'listing', label: 'Public profile', href: '/listing', description: 'Edit the public tutor listing and read enquiries' },
+  { key: 'quizzes', label: 'Quizzes', href: '/quizzes', description: 'Create MCQ quizzes and see results' },
+  { key: 'materials', label: 'Study materials', href: '/materials', description: 'Share notes, PDFs and video links' },
+  { key: 'absences', label: 'Absent track', href: '/absences', description: 'Follow up absent students and alert parents' },
+  { key: 'expenses', label: 'Expenses', href: '/expenses', description: 'Track what the center spends' },
 ]
 
 // Pages of the student portal (/portal ...) a student can be given.
@@ -38,6 +42,8 @@ export const STUDENT_SECTIONS: SectionDef[] = [
   { key: 'timetable', label: 'Timetable', href: '/portal/timetable', description: 'See class timetable' },
   { key: 'announcements', label: 'Announcements', href: '/portal/announcements', description: 'Read announcements' },
   { key: 'fees', label: 'Fees', href: '/portal/fees', description: 'See fee status and dues' },
+  { key: 'quizzes', label: 'Quizzes', href: '/portal/quizzes', description: 'Take online quizzes' },
+  { key: 'materials', label: 'Study materials', href: '/portal/materials', description: 'Open notes, PDFs and videos' },
 ]
 
 // Things a student can change themselves.
@@ -48,10 +54,11 @@ export const STUDENT_ACTIONS: SectionDef[] = [
 export const DEFAULT_TEACHER_PERMISSIONS: Permissions = {
   students: true, teachers: false, batches: true, attendance: true, tests: true, results: true,
   timetable: true, fees: false, announcements: true, communications: false, reports: false, listing: false,
+  quizzes: true, materials: true, absences: true, expenses: false,
 }
 
 export const DEFAULT_STUDENT_PERMISSIONS: Permissions = {
-  attendance: true, results: true, timetable: true, announcements: true, fees: true, edit_profile: false,
+  attendance: true, results: true, timetable: true, announcements: true, fees: true, quizzes: true, materials: true, edit_profile: false,
 }
 
 export function defaultPermissions(type: MemberType): Permissions {
