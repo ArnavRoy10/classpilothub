@@ -12,6 +12,7 @@ import { useRazorpayCheckout } from '@/components/app/use-razorpay-checkout'
 import { PayByQrModal } from '@/components/app/pay-by-qr-dialog'
 import { formatDate, type BillingState } from '@/lib/billing-state'
 import { PLAN_ORDER, PLANS, formatINR, type PlanId } from '@/lib/plans'
+import { PayByUpiAppButton } from '@/components/app/pay-by-upi-app-button'
 
 type Props = {
   organization: { id: string; name: string; max_students: number; max_teachers: number }
@@ -186,6 +187,7 @@ export function BillingPanel({ organization, subscription, usage, state, canMana
                   <li className="flex gap-2"><Check className="size-4 text-primary" />Reports and notifications</li>
                 </ul>
                 <Button className="w-full" variant={action.variant} disabled={action.disabled} onClick={action.onClick}>{action.content}</Button>
+                {canPayByQr(id) && <PayByUpiAppButton plan={id} amount={item.monthly} />}
                 {canPayByQr(id) && <Button className="w-full" variant="outline" onClick={() => setQrPlan(id)}>Pay {formatINR(item.monthly)} by QR</Button>}
               </CardContent>
             </Card>
