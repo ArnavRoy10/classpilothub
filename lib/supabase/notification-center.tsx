@@ -16,6 +16,9 @@ function destination(notification: Notification, portal: boolean) {
   if (notification.type === 'test_result') return `${prefix}/results`
   if (notification.type === 'timetable') return `${prefix}/timetable`
   if (notification.type === 'fee') return `${prefix}/fees`
+  if (notification.type === 'quiz') return `${prefix}/quizzes`
+  if (notification.type === 'material') return `${prefix}/materials`
+  if (notification.type === 'absence') return portal ? '/portal/attendance' : '/absences'
   if (notification.type === 'batch') return portal ? '/portal' : '/batches'
   return portal ? '/portal' : '/dashboard'
 }
@@ -44,11 +47,13 @@ export function NotificationCenter({ portal = false }: { portal?: boolean }) {
   useEffect(() => { void load() }, [load])
 
   const unread = items.filter((item) => !item.read_at).length
+
   async function markRead(id: string) {
     const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id)
     if (error) { toast.error('Unable to update notification'); return }
     setItems((current) => current.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item))
   }
+
   async function markAllRead() {
     const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null)
     if (error) { toast.error('Unable to mark notifications read'); return }
