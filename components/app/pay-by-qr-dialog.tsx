@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { PLANS, formatINR, type PlanId } from '@/lib/plans'
+import { PayByUpiAppButton } from '@/components/app/pay-by-upi-app-button'
 
 type QrResult = { qrId?: string; imageUrl?: string; amount?: number; planName?: string; expiresAt?: number | null; error?: string; detail?: string | null }
 type Status = { kind?: string; periodEnd?: string | null }
