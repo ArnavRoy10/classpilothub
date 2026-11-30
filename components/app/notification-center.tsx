@@ -1,6 +1,3 @@
-## 4. `components/app/notification-center.tsx`
-
-```tsx
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
