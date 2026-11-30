@@ -115,6 +115,7 @@ export function PayByQrButton({ plan, amount }: { plan: PlanId; amount: number }
   const [open, setOpen] = useState(false)
   return (
     <>
+      <PayByUpiAppButton plan={plan} amount={amount} />
       <Button variant="outline" className="w-full" onClick={() => setOpen(true)}>
         <QrCode data-icon="inline-start" />
         Pay {formatINR(amount)} by QR
