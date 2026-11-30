@@ -1,4 +1,3 @@
-```tsx
 import Link from 'next/link'
 import { ArrowRight, CalendarCheck, Clock, Layers, Megaphone, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
