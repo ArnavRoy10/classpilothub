@@ -1,3 +1,4 @@
+```tsx
 import type { Metadata } from 'next'
 import { PageHeader } from '@/components/app/page-header'
 import { DemoBanner } from '@/components/app/demo-banner'
@@ -12,6 +13,7 @@ import { GreetingCard } from '@/components/app/greeting-card'
 import { WeekStrip } from '@/components/app/week-strip'
 import { AiAssistant } from '@/components/app/ai-assistant'
 import { TeacherDashboard } from '@/components/app/teacher-dashboard'
+import { NewFeaturesPanel } from '@/components/app/new-features-panel'
 import { hasPermission } from '@/lib/permissions'
 import { getUserContext } from '@/lib/supabase/user-context'
 import { createClient } from '@/lib/supabase/server'
@@ -139,6 +141,8 @@ export default async function DashboardPage() {
         { id: 'attendance', label: 'Record attendance once', description: 'See daily operations come alive.', href: '/attendance', complete: result.todayAttendance.length > 0 || result.productEvents.some((event) => event.event_name === 'attendance_recorded') },
       ] as ActivationStep[]} />}
       {userContext && <ActivationFeedback />}
+
+      {userContext && <NewFeaturesPanel context={userContext} />}
 
       <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[1fr_1.25fr_1fr]">
         {/* Left: calendar, today's classes, recent activity */}
