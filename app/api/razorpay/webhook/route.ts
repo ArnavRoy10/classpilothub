@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { verifyRazorpaySignature } from '@/lib/razorpay'
+import { razorpay, verifyRazorpaySignature } from '@/lib/razorpay'
 import { PLANS, normalizePlan } from '@/lib/plans'
 
 export async function POST(request: Request) {
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     payload?: {
       subscription?: { entity?: { id?: string; notes?: { organization_id?: string; plan?: string }; status?: string; current_start?: number; current_end?: number } }
       payment_link?: { entity?: { id?: string; notes?: { student_fee_id?: string; organization_id?: string }; amount_paid?: number } }
-      payment?: { entity?: { id?: string; status?: string; notes?: { student_fee_id?: string; organization_id?: string }; amount?: number } }
+      payment?: { entity?: { id?: string; status?: string; order_id?: string; notes?: { student_fee_id?: string; organization_id?: string }; amount?: number } }
       qr_code?: { entity?: { id?: string; notes?: { kind?: string; organization_id?: string; plan?: string } } }
     }
   }
@@ -68,13 +68,37 @@ export async function POST(request: Request) {
     }
   }
 
-  // QR codes: a parent scanned and paid a fee QR code (arrives as a captured payment)
+  // QR codes and the portal's "Pay" button: a fee payment arrives as a captured payment.
   if (event.event === 'payment.captured') {
     const paymentEntity = event.payload?.payment?.entity
-    const studentFeeId = paymentEntity?.notes?.student_fee_id
+    let studentFeeId = paymentEntity?.notes?.student_fee_id
+    let method = 'razorpay_qr_code'
+
+    // A payment made from the student portal belongs to an order our server created. The fee is read from that
+    // order's notes, because the notes sent along with the payment can be edited by the payer.
+    if (paymentEntity?.order_id) {
+      studentFeeId = undefined
+      try {
+        const order = razorpay ? await razorpay.orders.fetch(paymentEntity.order_id) : null
+        const orderFeeId = (order?.notes as { student_fee_id?: string } | undefined)?.student_fee_id
+        if (orderFeeId) {
+          studentFeeId = String(orderFeeId)
+          method = 'razorpay_upi_checkout'
+        }
+      } catch {
+        // The order could not be checked, so this payment is not applied to any fee.
+      }
+    }
+
     if (studentFeeId) {
-      await adminClient.from('student_fees').update({ status: 'paid' }).eq('id', studentFeeId)
-      await adminClient.from('payments').insert({ student_fee_id: studentFeeId, amount: (paymentEntity?.amount ?? 0) / 100, method: 'razorpay_qr_code' })
+      await adminClient.from('payments').insert({ student_fee_id: studentFeeId, amount: (paymentEntity?.amount ?? 0) / 100, method })
+      // The fee is only marked paid once everything paid so far covers it.
+      const [{ data: fee }, { data: paidRows }] = await Promise.all([
+        adminClient.from('student_fees').select('amount').eq('id', studentFeeId).maybeSingle(),
+        adminClient.from('payments').select('amount').eq('student_fee_id', studentFeeId),
+      ])
+      const paidTotal = (paidRows ?? []).reduce((sum, row) => sum + Number(row.amount), 0)
+      if (fee && paidTotal + 0.001 >= Number(fee.amount)) await adminClient.from('student_fees').update({ status: 'paid' }).eq('id', studentFeeId)
     }
   }
 
