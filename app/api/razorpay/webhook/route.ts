@@ -1,7 +1,29 @@
 import { NextResponse } from 'next/server'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { razorpay, verifyRazorpaySignature } from '@/lib/razorpay'
-import { PLANS, normalizePlan } from '@/lib/plans'
+import { PLANS, normalizePlan, type PlanId } from '@/lib/plans'
+
+// Activates one paid month of a plan. There is no autopay behind this, so the plan runs for 30 days and then asks
+// for renewal. Used for QR payments and for one-time UPI checkout payments (both are stored as "qr:..." ids).
+async function activateOneMonth(adminClient: ReturnType<typeof getAdminClient>, orgId: string, plan: PlanId, reference: string) {
+  const { data: current } = await adminClient.from('subscriptions').select('status, current_period_end').eq('organization_id', orgId).maybeSingle()
+  const now = Date.now()
+  const currentEnd = current?.current_period_end ? new Date(current.current_period_end).getTime() : 0
+  // Paid early: the new month starts when the paid time runs out, so nothing is lost.
+  const startMs = ['active', 'canceled'].includes(current?.status ?? '') && currentEnd > now ? currentEnd : now
+  const endMs = startMs + 30 * 86_400_000
+  await adminClient.from('subscriptions').upsert({
+    organization_id: orgId,
+    stripe_subscription_id: reference,
+    plan,
+    status: 'active',
+    cancel_at_period_end: true, // no autopay: the UI shows "will not renew, renew before it ends"
+    current_period_start: new Date(startMs).toISOString(),
+    current_period_end: new Date(endMs).toISOString(),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'organization_id' })
+  await adminClient.from('organizations').update({ plan, max_students: PLANS[plan].maxStudents, max_teachers: PLANS[plan].maxTeachers }).eq('id', orgId)
+}
 
 export async function POST(request: Request) {
   const payload = await request.text()
@@ -68,27 +90,35 @@ export async function POST(request: Request) {
     }
   }
 
-  // QR codes and the portal's "Pay" button: a fee payment arrives as a captured payment.
+  // A captured payment: a fee QR code, the portal's fee "Pay" button, or a one-time UPI payment of a plan.
   if (event.event === 'payment.captured') {
     const paymentEntity = event.payload?.payment?.entity
     let studentFeeId = paymentEntity?.notes?.student_fee_id
     let method = 'razorpay_qr_code'
+    let planOrder: { orgId: string; plan: PlanId } | null = null
 
-    // A payment made from the student portal belongs to an order our server created. The fee is read from that
+    // A payment made from the app belongs to an order our server created. What it is for is read from that
     // order's notes, because the notes sent along with the payment can be edited by the payer.
     if (paymentEntity?.order_id) {
       studentFeeId = undefined
+      let orderNotes: { student_fee_id?: string; kind?: string; organization_id?: string; plan?: string } = {}
       try {
         const order = razorpay ? await razorpay.orders.fetch(paymentEntity.order_id) : null
-        const orderFeeId = (order?.notes as { student_fee_id?: string } | undefined)?.student_fee_id
-        if (orderFeeId) {
-          studentFeeId = String(orderFeeId)
-          method = 'razorpay_upi_checkout'
-        }
+        orderNotes = (order?.notes ?? {}) as typeof orderNotes
       } catch {
-        // The order could not be checked, so this payment is not applied to any fee.
+        // The order could not be checked, so this payment is not applied to anything.
+      }
+      if (orderNotes.kind === 'plan_order') {
+        const orderPlan = normalizePlan(orderNotes.plan)
+        // The amount must be exactly one month of that plan.
+        if (orderNotes.organization_id && orderPlan && paymentEntity.amount === PLANS[orderPlan].monthly * 100) planOrder = { orgId: orderNotes.organization_id, plan: orderPlan }
+      } else if (orderNotes.student_fee_id) {
+        studentFeeId = String(orderNotes.student_fee_id)
+        method = 'razorpay_upi_checkout'
       }
     }
+
+    if (planOrder && paymentEntity?.order_id) await activateOneMonth(adminClient, planOrder.orgId, planOrder.plan, `qr:${paymentEntity.order_id}`)
 
     if (studentFeeId) {
       await adminClient.from('payments').insert({ student_fee_id: studentFeeId, amount: (paymentEntity?.amount ?? 0) / 100, method })
@@ -110,24 +140,7 @@ export async function POST(request: Request) {
     const notes = qr?.notes
     const qrPlan = normalizePlan(notes?.plan)
     if (notes?.kind === 'plan_qr' && notes.organization_id && qr?.id && qrPlan && payment?.status === 'captured' && payment.amount === PLANS[qrPlan].monthly * 100) {
-      const orgId = notes.organization_id
-      const { data: current } = await adminClient.from('subscriptions').select('status, current_period_end').eq('organization_id', orgId).maybeSingle()
-      const now = Date.now()
-      const currentEnd = current?.current_period_end ? new Date(current.current_period_end).getTime() : 0
-      // Paid early: the new month starts when the paid time runs out, so nothing is lost.
-      const startMs = ['active', 'canceled'].includes(current?.status ?? '') && currentEnd > now ? currentEnd : now
-      const endMs = startMs + 30 * 86_400_000
-      await adminClient.from('subscriptions').upsert({
-        organization_id: orgId,
-        stripe_subscription_id: `qr:${qr.id}`,
-        plan: qrPlan,
-        status: 'active',
-        cancel_at_period_end: true, // no autopay: the UI shows "will not renew, renew before it ends"
-        current_period_start: new Date(startMs).toISOString(),
-        current_period_end: new Date(endMs).toISOString(),
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'organization_id' })
-      await adminClient.from('organizations').update({ plan: qrPlan, max_students: PLANS[qrPlan].maxStudents, max_teachers: PLANS[qrPlan].maxTeachers }).eq('id', orgId)
+      await activateOneMonth(adminClient, notes.organization_id, qrPlan, `qr:${qr.id}`)
     }
   }
 
