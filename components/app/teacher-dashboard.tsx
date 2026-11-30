@@ -1,3 +1,4 @@
+```tsx
 import Link from 'next/link'
 import { ArrowRight, CalendarCheck, Clock, Layers, Megaphone, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -6,6 +7,7 @@ import { PageHeader } from '@/components/app/page-header'
 import { GreetingCard } from '@/components/app/greeting-card'
 import { WeekStrip } from '@/components/app/week-strip'
 import { AiAssistant } from '@/components/app/ai-assistant'
+import { NewFeaturesPanel } from '@/components/app/new-features-panel'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { hasPermission } from '@/lib/permissions'
 import type { UserContext } from '@/lib/supabase/user-context'
@@ -101,6 +103,8 @@ export async function TeacherDashboard({ context }: { context: UserContext }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Teaching dashboard" description={`${teacher.subject ? `${teacher.subject} · ` : ''}Your classes, batches and tasks for today.`} />
+
+      <NewFeaturesPanel context={context} />
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">
