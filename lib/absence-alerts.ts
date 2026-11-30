@@ -6,7 +6,7 @@ import { SITE_NAME } from '@/lib/site-url'
 
 type Admin = ReturnType<typeof getAdminClient>
 type OutgoingEmail = { from: string; to: string; subject: string; text: string }
-type Recipient = { name: string; email: string; isStudent: boolean }
+type Recipient = { id: string; name: string; email: string; isStudent: boolean }
 
 export type AbsenceAlertResult = {
   absent: number
@@ -96,11 +96,11 @@ export async function sendAbsenceAlerts(options: {
   for (const profile of own) {
     if (!profile.student_id || !profile.email) continue
     // A parent account can also carry the student_id; only a student login is addressed as "you".
-    addRecipient(profile.student_id, { name: profile.full_name || 'there', email: profile.email, isStudent: profile.role === 'student' })
+    addRecipient(profile.student_id, { id: profile.id, name: profile.full_name || 'there', email: profile.email, isStudent: profile.role === 'student' })
   }
   for (const link of links) {
     const parent = parentById.get(link.parent_profile_id)
-    if (parent?.email) addRecipient(link.student_id, { name: parent.full_name || 'there', email: parent.email, isStudent: false })
+    if (parent?.email) addRecipient(link.student_id, { id: parent.id, name: parent.full_name || 'there', email: parent.email, isStudent: false })
   }
 
   // 4. Build the emails.
@@ -148,6 +148,21 @@ export async function sendAbsenceAlerts(options: {
       { onConflict: 'student_id,absent_date' },
     )
     if (error) console.error('Could not save the absence alert log (did you run docs/new-features.sql?):', error.message)
+
+    // Also show it in the notification bell of the student and their parents.
+    const notifications = alertedIds.flatMap((studentId) =>
+      (recipients.get(studentId) ?? []).map((recipient) => ({
+        p_user: recipient.id,
+        p_org: organizationId,
+        p_type: 'absence',
+        p_title: recipient.isStudent ? 'You were marked absent' : `${studentName.get(studentId) ?? 'Your child'} was marked absent`,
+        p_message: `Absent on ${label}. Contact ${orgName} if this is unexpected.`,
+        p_related: studentId,
+      })),
+    )
+    for (let i = 0; i < notifications.length; i += 20) {
+      await Promise.all(notifications.slice(i, i + 20).map((args) => admin.rpc('cph_push_notification', args)))
+    }
   }
   return result
 }
