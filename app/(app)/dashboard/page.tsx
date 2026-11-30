@@ -1,185 +1,180 @@
-```tsx
-import type { Metadata } from 'next'
+import Link from 'next/link'
+import { ArrowRight, CalendarCheck, Clock, Layers, Megaphone, Users } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/app/page-header'
-import { DemoBanner } from '@/components/app/demo-banner'
-import { StatCards } from '@/components/app/stat-cards'
-import { FeeCollectionChart } from '@/components/app/fee-collection-chart'
-import { AttendanceChart } from '@/components/app/attendance-chart'
-import { TodaysClasses } from '@/components/app/todays-classes'
-import { ActivityFeed } from '@/components/app/activity-feed'
-import { OnboardingChecklist, type ActivationStep } from '@/components/app/onboarding-checklist'
-import { ActivationFeedback } from '@/components/app/activation-feedback'
 import { GreetingCard } from '@/components/app/greeting-card'
 import { WeekStrip } from '@/components/app/week-strip'
 import { AiAssistant } from '@/components/app/ai-assistant'
-import { TeacherDashboard } from '@/components/app/teacher-dashboard'
 import { NewFeaturesPanel } from '@/components/app/new-features-panel'
+import { getAdminClient } from '@/lib/supabase/admin'
 import { hasPermission } from '@/lib/permissions'
-import { getUserContext } from '@/lib/supabase/user-context'
-import { createClient } from '@/lib/supabase/server'
+import type { UserContext } from '@/lib/supabase/user-context'
 
-export const metadata: Metadata = {
-  title: 'Dashboard',
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function Tile({ icon: Icon, label, value, hint }: { icon: LucideIcon; label: string; value: string; hint: string }) {
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-3 px-(--card-spacing)">
+        <p className="text-sm font-medium text-muted-foreground">{label}</p>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary"><Icon className="size-4" aria-hidden /></span>
+      </div>
+      <div className="px-(--card-spacing)">
+        <p className="truncate font-display text-3xl font-semibold tracking-tight">{value}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </Card>
+  )
 }
 
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+// What a teacher sees instead of the owner's dashboard: their own batches, classes and tasks.
+// Data is read on the server and strictly limited to this teacher's own records and organisation.
+export async function TeacherDashboard({ context }: { context: UserContext }) {
+  const admin = getAdminClient()
+  const orgId = context.organization.id
+  const can = (key: string) => hasPermission(context, key)
 
-export default async function DashboardPage() {
-  const userContext = await getUserContext()
+  // "Today" in Indian time, whatever time zone the server runs in.
+  const now = new Date()
+  const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now)
+  const weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' })
+  const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
 
-  // Teachers get their own dashboard (their batches, classes and tasks). Owners and admins keep this one.
-  if (userContext?.role === 'teacher') return <TeacherDashboard context={userContext} />
+  const { data: teacher } = await admin.from('teachers').select('id, full_name, subject').eq('organization_id', orgId).eq('email', context.email.toLowerCase()).maybeSingle()
 
-  const supabase = await createClient()
-  const organizationId = userContext?.organization.id
-
-  const today = new Date()
-  const todayStr = today.toISOString().slice(0, 10)
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString()
-  const sixMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 5, 1)
-  const weekAgo = new Date(today)
-  weekAgo.setDate(weekAgo.getDate() - 6)
-
-  const empty = {
-    studentCount: 0, teacherCount: 0, batchCount: 0,
-    productEvents: [] as { event_name: string; occurred_at: string }[],
-    todayAttendance: [] as { status: string }[],
-    weekAttendance: [] as { status: string; date: string }[],
-    pendingFees: [] as { amount: number }[],
-    monthPayments: [] as { amount: number; payment_date: string }[],
-    sixMonthPayments: [] as { amount: number; payment_date: string }[],
-    todaySchedules: [] as { start_time: string; subject: string | null; room: string | null; batches: { name: string } | { name: string }[] | null; teachers: { full_name: string } | { full_name: string }[] | null }[],
+  if (!teacher) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Teaching dashboard" description={`Welcome, ${context.fullName}.`} />
+        <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">Your teacher profile isn&apos;t linked to this login yet. Ask your center owner to check your email address under Teachers.</CardContent></Card>
+      </div>
+    )
   }
 
-  const result = organizationId
-    ? await (async () => {
-        const [
-          { count: studentCount },
-          { count: teacherCount },
-          { count: batchCount },
-          { data: productEvents },
-          { data: todayAttendance },
-          { data: weekAttendance },
-          { data: pendingFees },
-          { data: monthPayments },
-          { data: sixMonthPayments },
-          { data: todaySchedules },
-        ] = await Promise.all([
-          supabase.from('students').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
-          supabase.from('teachers').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
-          supabase.from('batches').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
-          supabase.from('product_events').select('event_name, occurred_at').eq('organization_id', organizationId).order('occurred_at', { ascending: false }).limit(6),
-          supabase.from('attendance').select('status').eq('organization_id', organizationId).eq('date', todayStr),
-          supabase.from('attendance').select('status, date').eq('organization_id', organizationId).gte('date', weekAgo.toISOString().slice(0, 10)),
-          supabase.from('student_fees').select('amount').eq('organization_id', organizationId).neq('status', 'paid'),
-          supabase.from('payments').select('amount, payment_date, student_fees!inner(organization_id)').eq('student_fees.organization_id', organizationId).gte('payment_date', monthStart),
-          supabase.from('payments').select('amount, payment_date, student_fees!inner(organization_id)').eq('student_fees.organization_id', organizationId).gte('payment_date', sixMonthsAgo.toISOString()),
-          supabase.from('schedules').select('start_time, subject, room, batches(name), teachers(full_name)').eq('organization_id', organizationId).eq('day_of_week', today.getDay()).order('start_time'),
-        ])
-        return { studentCount: studentCount ?? 0, teacherCount: teacherCount ?? 0, batchCount: batchCount ?? 0, productEvents: productEvents ?? [], todayAttendance: todayAttendance ?? [], weekAttendance: weekAttendance ?? [], pendingFees: pendingFees ?? [], monthPayments: monthPayments ?? [], sixMonthPayments: sixMonthPayments ?? [], todaySchedules: todaySchedules ?? [] }
-      })()
-    : empty
+  const [batchResult, scheduleResult, announcementResult] = await Promise.all([
+    admin.from('batches').select('*').eq('organization_id', orgId).eq('teacher_id', teacher.id),
+    admin.from('schedules').select('*').eq('organization_id', orgId).eq('teacher_id', teacher.id),
+    can('announcements') ? admin.from('announcements').select('id, title, message, publish_at').eq('organization_id', orgId).eq('status', 'published').order('publish_at', { ascending: false }).limit(3) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+  ])
 
-  const attendanceRate = result.todayAttendance.length > 0
-    ? Math.round((result.todayAttendance.filter((a) => a.status === 'present').length / result.todayAttendance.length) * 100)
-    : null
+  const myBatches = (batchResult.data ?? []) as Record<string, unknown>[]
+  const mySlots = (scheduleResult.data ?? []) as Record<string, unknown>[]
+  const slotBatchIds = [...new Set(mySlots.map((slot) => String(slot.batch_id ?? '')).filter(Boolean))]
+  const allBatchIds = [...new Set([...myBatches.map((batch) => String(batch.id)), ...slotBatchIds])]
 
-  const pendingFeesTotal = result.pendingFees.reduce((sum, fee) => sum + Number(fee.amount), 0)
-  const monthlyCollected = result.monthPayments.reduce((sum, payment) => sum + Number(payment.amount), 0)
+  const [namesResult, linkResult, markedResult] = allBatchIds.length
+    ? await Promise.all([
+        admin.from('batches').select('id, name').in('id', allBatchIds),
+        admin.from('batch_students').select('batch_id, student_id').in('batch_id', allBatchIds),
+        admin.from('attendance').select('batch_id').eq('organization_id', orgId).eq('date', todayStr).in('batch_id', allBatchIds),
+      ])
+    : [{ data: [] as Record<string, unknown>[] }, { data: [] as Record<string, unknown>[] }, { data: [] as Record<string, unknown>[] }]
 
-  const feeChartData = Array.from({ length: 6 }).map((_, index) => {
-    const d = new Date(sixMonthsAgo.getFullYear(), sixMonthsAgo.getMonth() + index, 1)
-    const label = d.toLocaleString('en-US', { month: 'short' })
-    const collected = result.sixMonthPayments
-      .filter((payment) => {
-        const paymentDate = new Date(payment.payment_date)
-        return paymentDate.getFullYear() === d.getFullYear() && paymentDate.getMonth() === d.getMonth()
-      })
-      .reduce((sum, payment) => sum + Number(payment.amount), 0)
-    return { month: label, collected }
-  })
+  const batchNames = new Map<string, string>((namesResult.data ?? []).map((batch) => [String(batch.id), String(batch.name ?? '')]))
+  const links = (linkResult.data ?? []) as { batch_id: string; student_id: string }[]
+  const markedBatches = new Set((markedResult.data ?? []).map((row) => String(row.batch_id)))
+  const myBatchIds = new Set(myBatches.map((batch) => String(batch.id)))
+  const myStudentIds = new Set(links.filter((link) => myBatchIds.has(link.batch_id)).map((link) => link.student_id))
 
-  const attendanceChartData = Array.from({ length: 7 }).map((_, index) => {
-    const d = new Date(weekAgo)
-    d.setDate(d.getDate() + index)
-    const dateStr = d.toISOString().slice(0, 10)
-    const dayRows = result.weekAttendance.filter((row) => row.date === dateStr)
-    return {
-      day: WEEKDAY_LABELS[d.getDay()],
-      present: dayRows.filter((r) => r.status === 'present').length,
-      absent: dayRows.filter((r) => r.status !== 'present').length,
-    }
-  })
+  const todaysClasses = mySlots
+    .filter((slot) => slot.day_of_week === weekday || slot.day_of_week === DAYS.indexOf(weekday))
+    .map((slot) => ({
+      id: String(slot.id),
+      batchId: String(slot.batch_id ?? ''),
+      start: String(slot.start_time ?? '').slice(0, 5),
+      end: String(slot.end_time ?? '').slice(0, 5),
+      subject: String(slot.subject ?? 'Class'),
+      room: slot.room ? String(slot.room) : '',
+    }))
+    .sort((a, b) => a.start.localeCompare(b.start))
 
-  const todaysClasses = result.todaySchedules.map((slot) => {
-    const batch = Array.isArray(slot.batches) ? slot.batches[0] : slot.batches
-    const teacher = Array.isArray(slot.teachers) ? slot.teachers[0] : slot.teachers
-    return { time: slot.start_time?.slice(0, 5) ?? '', batch: batch?.name ?? 'Batch', subject: slot.subject ?? '', teacher: teacher?.full_name ?? 'Unassigned', room: slot.room ?? '—' }
-  })
+  const dueBatches = [...new Set(todaysClasses.map((slot) => slot.batchId))].filter((batchId) => batchId && !markedBatches.has(batchId))
+  const nextClass = todaysClasses.find((slot) => slot.end > nowTime)
 
   const quickActions = [
     { key: 'attendance', label: 'Mark attendance', href: '/attendance' },
-    { key: 'students', label: 'Add student', href: '/students' },
-    { key: 'fees', label: 'Collect fees', href: '/fees' },
+    { key: 'tests', label: 'Create a test', href: '/tests' },
+    { key: 'results', label: 'Enter results', href: '/results' },
     { key: 'announcements', label: 'Post notice', href: '/announcements' },
-  ].filter((action) => !userContext || hasPermission(userContext, action.key))
-
-  const presentToday = result.todayAttendance.filter((a) => a.status === 'present').length
-  const canMarkAttendance = !userContext || hasPermission(userContext, 'attendance')
+  ].filter((action) => can(action.key))
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Dashboard"
-        description={`Welcome back — here's what's happening at ${userContext?.organization.name ?? 'your organization'} today.`}
-      />
-      <DemoBanner />
-      {userContext && <OnboardingChecklist organizationName={userContext.organization.name} daysSinceCreated={0} steps={[
-        { id: 'teacher', label: 'Add your first teacher', description: 'Build your teaching team.', href: '/teachers', complete: result.teacherCount > 0 },
-        { id: 'batch', label: 'Create a batch or class', description: 'Give your workspace a rhythm.', href: '/batches', complete: result.batchCount > 0 },
-        { id: 'student', label: 'Enroll your first student', description: 'Start your student roster.', href: '/students', complete: result.studentCount > 0 },
-        { id: 'attendance', label: 'Record attendance once', description: 'See daily operations come alive.', href: '/attendance', complete: result.todayAttendance.length > 0 || result.productEvents.some((event) => event.event_name === 'attendance_recorded') },
-      ] as ActivationStep[]} />}
-      {userContext && <ActivationFeedback />}
+      <PageHeader title="Teaching dashboard" description={`${teacher.subject ? `${teacher.subject} · ` : ''}Your classes, batches and tasks for today.`} />
 
-      {userContext && <NewFeaturesPanel context={userContext} />}
+      <NewFeaturesPanel context={context} />
 
-      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[1fr_1.25fr_1fr]">
-        {/* Left: calendar, today's classes, recent activity */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">
-          <WeekStrip todayStr={todayStr} classCount={todaysClasses.length} />
-          <TodaysClasses classes={todaysClasses} />
-          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
-            <ActivityFeed events={result.productEvents} />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Tile icon={Layers} label="My batches" value={String(myBatches.length)} hint={myBatches.length === 0 ? 'None assigned yet' : 'assigned to you'} />
+            <Tile icon={Users} label="My students" value={String(myStudentIds.size)} hint="across your batches" />
+            <Tile icon={Clock} label="Classes today" value={String(todaysClasses.length)} hint={nextClass ? `Next at ${nextClass.start}` : 'None left today'} />
+            <Tile icon={CalendarCheck} label="Marking due" value={String(dueBatches.length)} hint={dueBatches.length === 0 ? 'All marked' : 'batches to mark'} />
           </div>
+
+          <Card>
+            <CardHeader><CardTitle>Today&apos;s classes</CardTitle><CardDescription>{weekday}</CardDescription></CardHeader>
+            <CardContent className="flex flex-col gap-2">
+              {todaysClasses.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes scheduled for you today.</p> : todaysClasses.map((slot) => {
+                const state = slot.end <= nowTime ? 'Done' : slot.start <= nowTime ? 'Now' : 'Upcoming'
+                const marked = markedBatches.has(slot.batchId)
+                return (
+                  <div key={slot.id} className={`flex flex-wrap items-center gap-4 rounded-xl border p-3 ${state === 'Now' ? 'border-primary/50 bg-primary/10' : 'border-border'} ${state === 'Done' ? 'opacity-70' : ''}`}>
+                    <div className="w-20 shrink-0 text-center"><p className="font-display text-lg font-semibold leading-none">{slot.start}</p><p className="mt-1 text-[11px] text-muted-foreground">to {slot.end}</p></div>
+                    <div className="min-w-0 flex-1"><p className="truncate font-medium">{slot.subject}</p><p className="truncate text-xs text-muted-foreground">{batchNames.get(slot.batchId) ?? 'Batch'}{slot.room ? ` · Room ${slot.room}` : ''}</p></div>
+                    <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary">{state}</span>
+                    {can('attendance') && (marked
+                      ? <span className="text-xs text-muted-foreground">Attendance marked</span>
+                      : <Link href="/attendance" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">Mark attendance<ArrowRight className="size-3.5" /></Link>)}
+                  </div>
+                )
+              })}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>My batches</CardTitle></CardHeader>
+            <CardContent>
+              {myBatches.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No batches are assigned to you yet. Your owner can assign you from the Batches page.</p> : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {myBatches.map((batch) => {
+                    const students = links.filter((link) => link.batch_id === String(batch.id)).length
+                    const capacity = Number(batch.capacity ?? 0)
+                    return (
+                      <div key={String(batch.id)} className="rounded-xl border border-border p-4">
+                        <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-medium">{String(batch.name ?? 'Batch')}</p><p className="truncate text-xs text-muted-foreground">{String(batch.level ?? '')}</p></div><Layers className="size-4 shrink-0 text-primary" /></div>
+                        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>{students}{capacity ? ` / ${capacity}` : ''} students</span><span className="truncate pl-2">{String(batch.schedule ?? '')}</span></div>
+                        {capacity > 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (students / capacity) * 100)}%` }} /></div>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Middle: attendance dial, numbers, fee chart */}
-        <div className="flex flex-col gap-4">
-          <StatCards
-            studentCount={result.studentCount}
-            attendanceRate={attendanceRate}
-            presentToday={presentToday}
-            markedToday={result.todayAttendance.length}
-            pendingFeesTotal={pendingFeesTotal}
-            monthlyCollected={monthlyCollected}
-            attendanceHref={canMarkAttendance ? '/attendance' : undefined}
-          />
-          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
-            <FeeCollectionChart data={feeChartData} />
-          </div>
-        </div>
-
-        {/* Right: greeting and AI assistant (first on phones) */}
         <div className="order-first flex flex-col gap-4 xl:order-none">
-          <GreetingCard name={userContext?.fullName ?? ''} orgName={userContext?.organization.name ?? 'your center'} actions={quickActions} />
-          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
-            <AiAssistant />
-          </div>
+          <GreetingCard name={context.fullName} orgName={context.organization.name} actions={quickActions} />
+          <WeekStrip todayStr={todayStr} classCount={todaysClasses.length} />
+          {can('announcements') && (
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2"><Megaphone className="size-4 text-primary" />Latest announcements</CardTitle></CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {(announcementResult.data ?? []).length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No announcements yet.</p> : (announcementResult.data ?? []).map((item) => (
+                  <article key={String(item.id)} className="rounded-xl border border-border p-3">
+                    <h3 className="text-sm font-medium">{String(item.title ?? '')}</h3>
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{String(item.message ?? '')}</p>
+                  </article>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+          <AiAssistant />
         </div>
       </div>
-
-      <AttendanceChart data={attendanceChartData} />
     </div>
   )
 }
