@@ -1,4 +1,3 @@
-```tsx
 import Link from 'next/link'
 import { ArrowRight, BarChart3, CalendarCheck, CalendarDays, Clock, Megaphone, Wallet } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
