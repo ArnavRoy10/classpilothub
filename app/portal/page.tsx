@@ -1,3 +1,4 @@
+```tsx
 import Link from 'next/link'
 import { ArrowRight, BarChart3, CalendarCheck, CalendarDays, Clock, Megaphone, Wallet } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -5,6 +6,7 @@ import { getUserContext } from '@/lib/supabase/user-context'
 import { createClient } from '@/lib/supabase/server'
 import { PortalGreeting } from '@/components/portal/portal-greeting'
 import { ProgressRing } from '@/components/portal/progress-ring'
+import { PortalLearningCards } from '@/components/portal/portal-learning-cards'
 import { EmptyState, PortalTable, StatCard, StatusPill, formatDate, formatTime, money } from '@/components/portal/portal-shell'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -85,6 +87,8 @@ export default async function PortalPage() {
         {allow('results') && <StatCard icon={BarChart3} label="Results" value={String(results?.length ?? 0)} detail="published so far" />}
         {allow('fees') && <StatCard icon={Wallet} label="Fees to pay" value={money(outstanding)} detail={outstanding === 0 ? 'All caught up' : 'outstanding'} />}
       </div>
+
+      <PortalLearningCards permissions={context.permissions} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">
