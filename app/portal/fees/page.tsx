@@ -13,7 +13,7 @@ export default async function PortalFeesPage() {
   const ids = [...new Set([...(links ?? []).map((x) => x.student_id), ...(profile?.student_id ? [profile.student_id] : [])])]
 
   const { data: fees } = ids.length
-    ? await supabase.from('student_fees').select('id,amount,status,due_date').in('student_id', ids).order('due_date')
+    ? await supabase.from('student_fees').select('id,amount,status,due_date,billing_month').in('student_id', ids).order('due_date')
     : { data: [] as any[] }
   const feeIds = (fees ?? []).map((f) => f.id)
   const { data: payments } = feeIds.length
@@ -31,6 +31,10 @@ export default async function PortalFeesPage() {
   // The Pay button only appears when online payment is set up for the center.
   const canPay = Boolean(razorpay)
 
+  // Automatic monthly invoices are named by month; manual ones keep the short id.
+  const labelOf = (fee: { id: string; billing_month?: string | null }) => fee.billing_month ? `Monthly fee · ${new Date(`${fee.billing_month}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}` : fee.id.slice(0, 8)
+  const labelById = new Map((fees ?? []).map((fee: any) => [fee.id, labelOf(fee)]))
+
   return (
     <>
       <PortalHeader title="Fees" description={canPay ? 'Your fee balances and payment history. Pay with any UPI app.' : 'Read-only fee balances and payment history.'} />
@@ -45,7 +49,7 @@ export default async function PortalFeesPage() {
             <PortalTable
               headers={canPay ? ['Fee', 'Due date', 'Status', 'Amount', 'Pay'] : ['Fee', 'Due date', 'Status', 'Amount']}
               rows={fees.map((fee) => {
-                const row: React.ReactNode[] = [fee.id.slice(0, 8), formatDate(fee.due_date), <StatusPill key={fee.id}>{fee.status}</StatusPill>, money(Number(fee.amount))]
+                const row: React.ReactNode[] = [labelOf(fee), formatDate(fee.due_date), <StatusPill key={fee.id}>{fee.status}</StatusPill>, money(Number(fee.amount))]
                 if (canPay) {
                   const remaining = remainingOf(fee)
                   row.push(fee.status !== 'paid' && remaining >= 1 ? <PayFeeButton key={`pay-${fee.id}`} feeId={fee.id} amountText={money(remaining)} /> : '—')
@@ -56,7 +60,7 @@ export default async function PortalFeesPage() {
             <section>
               <h2 className="mb-3 font-display text-lg font-semibold">Payment history</h2>
               {payments?.length ? (
-                <PortalTable headers={['Date', 'Amount', 'Fee']} rows={payments.map((payment) => [formatDate(payment.payment_date), money(Number(payment.amount)), payment.student_fee_id.slice(0, 8)])} />
+                <PortalTable headers={['Date', 'Amount', 'Fee']} rows={payments.map((payment) => [formatDate(payment.payment_date), money(Number(payment.amount)), labelById.get(payment.student_fee_id) ?? payment.student_fee_id.slice(0, 8)])} />
               ) : (
                 <EmptyState text="No payments recorded yet." />
               )}
