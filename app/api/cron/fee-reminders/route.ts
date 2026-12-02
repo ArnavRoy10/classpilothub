@@ -3,6 +3,7 @@ import { Resend } from 'resend'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { getOrganizationBillingState } from '@/lib/billing-gate'
 import { createFeePaymentLink, razorpay } from '@/lib/razorpay'
+import { generateForAllOrganizations } from '@/lib/batch-fees'
 import { SITE_URL, SITE_NAME } from '@/lib/site-url'
 
 export const dynamic = 'force-dynamic'
@@ -113,6 +114,9 @@ export async function GET(request: Request) {
   const admin = getAdminClient()
   const today = todayInIndia()
 
+  // 0. Create this month's invoices from the batch fees first, so they are covered by the reminders below.
+  const generated = await generateForAllOrganizations(admin, dryRun).catch((error) => { console.error('Batch fee generation failed:', error); return null })
+
   // 1. Every unpaid invoice that is overdue or due within the next 3 days.
   const { data: feeData, error: feeError } = await admin
     .from('student_fees')
@@ -123,7 +127,7 @@ export async function GET(request: Request) {
     .limit(2000)
   if (feeError) return NextResponse.json({ error: feeError.message }, { status: 500 })
   const fees = (feeData ?? []) as unknown as FeeRow[]
-  if (!fees.length) return NextResponse.json({ date: today, studentEmails: 0, ownerEmails: 0, note: 'No unpaid invoices are due soon.' })
+  if (!fees.length) return NextResponse.json({ date: today, studentEmails: 0, ownerEmails: 0, note: 'No unpaid invoices are due soon.', generated })
 
   const feeIds = fees.map((fee) => fee.id)
   const orgIds = [...new Set(fees.map((fee) => fee.organization_id))]
@@ -247,7 +251,7 @@ export async function GET(request: Request) {
 
   if (dryRun || !resend) {
     return NextResponse.json({
-      dryRun: true, date: today, studentEmails: studentMails.length, ownerEmails: ownerMails.length, skippedNoEmail,
+      dryRun: true, date: today, generated, studentEmails: studentMails.length, ownerEmails: ownerMails.length, skippedNoEmail,
       razorpayConfigured: Boolean(razorpay),
       studentPreview: candidates.slice(0, 5).map((c) => ({ to: c.email, remaining: c.remaining, stage: c.kind, hasSavedPayLink: Boolean(c.payUrl) })),
       ownerPreview: ownerMails.slice(0, 5).map((mail) => ({ to: mail.to, subject: mail.subject })),
@@ -265,6 +269,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     date: today,
+    generated,
     studentEmails: sentStudents.size,
     ownerEmails: sentOwners.size,
     skippedNoEmail,
