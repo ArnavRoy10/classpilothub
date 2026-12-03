@@ -1,167 +1,184 @@
-import Link from 'next/link'
-import { ArrowRight, BarChart3, CalendarCheck, CalendarDays, Clock, Megaphone, Wallet } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import type { Metadata } from 'next'
+import { PageHeader } from '@/components/app/page-header'
+import { DemoBanner } from '@/components/app/demo-banner'
+import { StatCards } from '@/components/app/stat-cards'
+import { FeeCollectionChart } from '@/components/app/fee-collection-chart'
+import { AttendanceChart } from '@/components/app/attendance-chart'
+import { TodaysClasses } from '@/components/app/todays-classes'
+import { ActivityFeed } from '@/components/app/activity-feed'
+import { OnboardingChecklist, type ActivationStep } from '@/components/app/onboarding-checklist'
+import { ActivationFeedback } from '@/components/app/activation-feedback'
+import { GreetingCard } from '@/components/app/greeting-card'
+import { WeekStrip } from '@/components/app/week-strip'
+import { AiAssistant } from '@/components/app/ai-assistant'
+import { TeacherDashboard } from '@/components/app/teacher-dashboard'
+import { NewFeaturesPanel } from '@/components/app/new-features-panel'
+import { hasPermission } from '@/lib/permissions'
 import { getUserContext } from '@/lib/supabase/user-context'
 import { createClient } from '@/lib/supabase/server'
-import { PortalGreeting } from '@/components/portal/portal-greeting'
-import { ProgressRing } from '@/components/portal/progress-ring'
-import { PortalLearningCards } from '@/components/portal/portal-learning-cards'
-import { EmptyState, PortalTable, StatCard, StatusPill, formatDate, formatTime, money } from '@/components/portal/portal-shell'
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const metadata: Metadata = {
+  title: 'Dashboard',
+}
 
-export default async function PortalPage() {
-  const context = (await getUserContext())!
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export default async function DashboardPage() {
+  const userContext = await getUserContext()
+
+  // Teachers get their own dashboard (their batches, classes and tasks). Owners and admins keep this one.
+  if (userContext?.role === 'teacher') return <TeacherDashboard context={userContext} />
+
   const supabase = await createClient()
-  const allow = (key: string) => context.permissions[key] !== false
+  const organizationId = userContext?.organization.id
 
-  // "Today" in Indian time, whatever time zone the server runs in.
-  const now = new Date()
-  const weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' })
-  const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
+  const today = new Date()
+  const todayStr = today.toISOString().slice(0, 10)
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString()
+  const sixMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 5, 1)
+  const weekAgo = new Date(today)
+  weekAgo.setDate(weekAgo.getDate() - 6)
 
-  const [{ data: links }, { data: profile }] = await Promise.all([
-    supabase.from('parent_student_links').select('student_id').eq('parent_profile_id', context.userId),
-    supabase.from('profiles').select('student_id').eq('id', context.userId).maybeSingle(),
-  ])
-  const ids = [...new Set([...(links ?? []).map((x) => x.student_id), ...(profile?.student_id ? [profile.student_id] : [])])]
-  const { data: students } = ids.length ? await supabase.from('students').select('id,full_name,student_code').in('id', ids) : { data: [] as { id: string; full_name: string; student_code: string }[] }
-  const studentIds = (students ?? []).map((s) => s.id)
+  const empty = {
+    studentCount: 0, teacherCount: 0, batchCount: 0,
+    productEvents: [] as { event_name: string; occurred_at: string }[],
+    todayAttendance: [] as { status: string }[],
+    weekAttendance: [] as { status: string; date: string }[],
+    pendingFees: [] as { amount: number }[],
+    monthPayments: [] as { amount: number; payment_date: string }[],
+    sixMonthPayments: [] as { amount: number; payment_date: string }[],
+    todaySchedules: [] as { start_time: string; subject: string | null; room: string | null; batches: { name: string } | { name: string }[] | null; teachers: { full_name: string } | { full_name: string }[] | null }[],
+  }
 
-  const none = Promise.resolve({ data: [] as any[] })
-  const [{ data: attendance }, { data: results }, { data: fees }, { data: memberships }, { data: announcements }] = await Promise.all([
-    studentIds.length && allow('attendance') ? supabase.from('attendance').select('status').in('student_id', studentIds) : none,
-    studentIds.length && allow('results') ? supabase.from('results').select('student_id,marks_obtained,test_id,tests(name,subject,max_marks,test_date)').in('student_id', studentIds) : none,
-    studentIds.length && allow('fees') ? supabase.from('student_fees').select('student_id,amount,status,due_date').in('student_id', studentIds) : none,
-    studentIds.length && allow('timetable') ? supabase.from('batch_students').select('batch_id').in('student_id', studentIds) : none,
-    allow('announcements') ? supabase.from('announcements').select('id,title,message,publish_at').eq('status', 'published').order('publish_at', { ascending: false }).limit(3) : none,
-  ])
+  const result = organizationId
+    ? await (async () => {
+        const [
+          { count: studentCount },
+          { count: teacherCount },
+          { count: batchCount },
+          { data: productEvents },
+          { data: todayAttendance },
+          { data: weekAttendance },
+          { data: pendingFees },
+          { data: monthPayments },
+          { data: sixMonthPayments },
+          { data: todaySchedules },
+        ] = await Promise.all([
+          supabase.from('students').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
+          supabase.from('teachers').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
+          supabase.from('batches').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId),
+          supabase.from('product_events').select('event_name, occurred_at').eq('organization_id', organizationId).order('occurred_at', { ascending: false }).limit(6),
+          supabase.from('attendance').select('status').eq('organization_id', organizationId).eq('date', todayStr),
+          supabase.from('attendance').select('status, date').eq('organization_id', organizationId).gte('date', weekAgo.toISOString().slice(0, 10)),
+          supabase.from('student_fees').select('amount').eq('organization_id', organizationId).neq('status', 'paid'),
+          supabase.from('payments').select('amount, payment_date, student_fees!inner(organization_id)').eq('student_fees.organization_id', organizationId).gte('payment_date', monthStart),
+          supabase.from('payments').select('amount, payment_date, student_fees!inner(organization_id)').eq('student_fees.organization_id', organizationId).gte('payment_date', sixMonthsAgo.toISOString()),
+          supabase.from('schedules').select('start_time, subject, room, batches(name), teachers(full_name)').eq('organization_id', organizationId).eq('day_of_week', today.getDay()).order('start_time'),
+        ])
+        return { studentCount: studentCount ?? 0, teacherCount: teacherCount ?? 0, batchCount: batchCount ?? 0, productEvents: productEvents ?? [], todayAttendance: todayAttendance ?? [], weekAttendance: weekAttendance ?? [], pendingFees: pendingFees ?? [], monthPayments: monthPayments ?? [], sixMonthPayments: sixMonthPayments ?? [], todaySchedules: todaySchedules ?? [] }
+      })()
+    : empty
 
-  // Today's classes: plain queries, matched up here (no joins).
-  const batchIds = [...new Set((memberships ?? []).map((m: any) => m.batch_id))]
-  const batchResult = batchIds.length ? await supabase.from('batches').select('id,name').in('id', batchIds) : { data: [] as any[] }
-  const scheduleResult = batchIds.length ? await supabase.from('schedules').select('*').in('batch_id', batchIds) : { data: [] as any[] }
-  const teacherIds = [...new Set((scheduleResult.data ?? []).map((s: any) => s.teacher_id).filter(Boolean))]
-  const teacherResult = teacherIds.length ? await supabase.from('teachers').select('id,full_name').in('id', teacherIds) : { data: [] as any[] }
-  const batchNames = new Map<string, string>((batchResult.data ?? []).map((b: any) => [b.id, b.name]))
-  const teacherNames = new Map<string, string>((teacherResult.data ?? []).map((t: any) => [t.id, t.full_name]))
+  const attendanceRate = result.todayAttendance.length > 0
+    ? Math.round((result.todayAttendance.filter((a) => a.status === 'present').length / result.todayAttendance.length) * 100)
+    : null
 
-  const todaysClasses = (scheduleResult.data ?? [])
-    .filter((slot: any) => slot.day_of_week === weekday || slot.day_of_week === DAYS.indexOf(weekday))
-    .map((slot: any) => ({
-      id: String(slot.id),
-      start: String(slot.start_time ?? '').slice(0, 5),
-      end: String(slot.end_time ?? '').slice(0, 5),
-      subject: String(slot.subject ?? 'Class'),
-      batch: batchNames.get(slot.batch_id) ?? 'Batch',
-      teacher: teacherNames.get(slot.teacher_id) ?? '',
-      room: slot.room ? String(slot.room) : '',
-    }))
-    .sort((a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start))
+  const pendingFeesTotal = result.pendingFees.reduce((sum, fee) => sum + Number(fee.amount), 0)
+  const monthlyCollected = result.monthPayments.reduce((sum, payment) => sum + Number(payment.amount), 0)
 
-  const totalAttendance = attendance?.length ?? 0
-  const present = attendance?.filter((x: any) => x.status === 'present').length ?? 0
-  const attendancePercent = totalAttendance ? Math.round((present / totalAttendance) * 100) : null
-  const outstanding = (fees ?? []).filter((f: any) => f.status !== 'paid').reduce((sum: number, f: any) => sum + Number(f.amount), 0)
-  const nextClass = todaysClasses.find((slot: { end: string }) => slot.end > nowTime)
+  const feeChartData = Array.from({ length: 6 }).map((_, index) => {
+    const d = new Date(sixMonthsAgo.getFullYear(), sixMonthsAgo.getMonth() + index, 1)
+    const label = d.toLocaleString('en-US', { month: 'short' })
+    const collected = result.sixMonthPayments
+      .filter((payment) => {
+        const paymentDate = new Date(payment.payment_date)
+        return paymentDate.getFullYear() === d.getFullYear() && paymentDate.getMonth() === d.getMonth()
+      })
+      .reduce((sum, payment) => sum + Number(payment.amount), 0)
+    return { month: label, collected }
+  })
 
-  const primary = students?.[0]
-  const subtitle = context.role === 'parent'
-    ? 'A secure view of your linked students.'
-    : batchNames.size ? `You are in ${[...batchNames.values()].join(', ')}.` : 'Your learning, attendance and updates in one place.'
-  const shortcuts = [
-    { key: 'attendance', label: 'My attendance', href: '/portal/attendance' },
-    { key: 'results', label: 'My results', href: '/portal/results' },
-    { key: 'timetable', label: 'Timetable', href: '/portal/timetable' },
-    { key: 'fees', label: 'Fees', href: '/portal/fees' },
-  ].filter((link) => allow(link.key))
+  const attendanceChartData = Array.from({ length: 7 }).map((_, index) => {
+    const d = new Date(weekAgo)
+    d.setDate(d.getDate() + index)
+    const dateStr = d.toISOString().slice(0, 10)
+    const dayRows = result.weekAttendance.filter((row) => row.date === dateStr)
+    return {
+      day: WEEKDAY_LABELS[d.getDay()],
+      present: dayRows.filter((r) => r.status === 'present').length,
+      absent: dayRows.filter((r) => r.status !== 'present').length,
+    }
+  })
+
+  const todaysClasses = result.todaySchedules.map((slot) => {
+    const batch = Array.isArray(slot.batches) ? slot.batches[0] : slot.batches
+    const teacher = Array.isArray(slot.teachers) ? slot.teachers[0] : slot.teachers
+    return { time: slot.start_time?.slice(0, 5) ?? '', batch: batch?.name ?? 'Batch', subject: slot.subject ?? '', teacher: teacher?.full_name ?? 'Unassigned', room: slot.room ?? '—' }
+  })
+
+  const quickActions = [
+    { key: 'attendance', label: 'Mark attendance', href: '/attendance' },
+    { key: 'students', label: 'Add student', href: '/students' },
+    { key: 'fees', label: 'Collect fees', href: '/fees' },
+    { key: 'announcements', label: 'Post notice', href: '/announcements' },
+  ].filter((action) => !userContext || hasPermission(userContext, action.key))
+
+  const presentToday = result.todayAttendance.filter((a) => a.status === 'present').length
+  const canMarkAttendance = !userContext || hasPermission(userContext, 'attendance')
 
   return (
     <div className="flex flex-col gap-6">
-      <PortalGreeting name={primary?.full_name ?? context.fullName} subtitle={subtitle} links={shortcuts} />
+      <PageHeader
+        title="Dashboard"
+        description={`Welcome back — here's what's happening at ${userContext?.organization.name ?? 'your organization'} today.`}
+      />
+      <DemoBanner />
+      {userContext && <OnboardingChecklist organizationName={userContext.organization.name} daysSinceCreated={0} steps={[
+        { id: 'teacher', label: 'Add your first teacher', description: 'Build your teaching team.', href: '/teachers', complete: result.teacherCount > 0 },
+        { id: 'batch', label: 'Create a batch or class', description: 'Give your workspace a rhythm.', href: '/batches', complete: result.batchCount > 0 },
+        { id: 'student', label: 'Enroll your first student', description: 'Start your student roster.', href: '/students', complete: result.studentCount > 0 },
+        { id: 'attendance', label: 'Record attendance once', description: 'See daily operations come alive.', href: '/attendance', complete: result.todayAttendance.length > 0 || result.productEvents.some((event) => event.event_name === 'attendance_recorded') },
+      ] as ActivationStep[]} />}
+      {userContext && <ActivationFeedback />}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {allow('attendance') && <StatCard icon={CalendarCheck} label="Attendance" value={attendancePercent === null ? '—' : `${attendancePercent}%`} detail={totalAttendance ? `${present} of ${totalAttendance} days present` : 'Nothing recorded yet'} />}
-        {allow('timetable') && <StatCard icon={Clock} label="Next class" value={nextClass ? nextClass.start : '—'} detail={nextClass ? `${nextClass.subject} · ${nextClass.batch}` : 'No more classes today'} />}
-        {allow('results') && <StatCard icon={BarChart3} label="Results" value={String(results?.length ?? 0)} detail="published so far" />}
-        {allow('fees') && <StatCard icon={Wallet} label="Fees to pay" value={money(outstanding)} detail={outstanding === 0 ? 'All caught up' : 'outstanding'} />}
-      </div>
+      {userContext && <NewFeaturesPanel context={userContext} />}
 
-      <PortalLearningCards permissions={context.permissions} />
-
-      <div className="grid items-start gap-4 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[1fr_1.25fr_1fr]">
+        {/* Left: calendar, today's classes, recent activity */}
         <div className="flex flex-col gap-4">
-          {allow('timetable') && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><CalendarDays className="size-4 text-primary" />Today&apos;s classes</CardTitle>
-                <CardDescription>{weekday}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                {todaysClasses.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes scheduled for today.</p> : todaysClasses.map((slot: any) => {
-                  const state = slot.end <= nowTime ? 'Done' : slot.start <= nowTime ? 'Now' : 'Upcoming'
-                  return (
-                    <div key={slot.id} className={`flex items-center gap-4 rounded-xl border p-3 ${state === 'Now' ? 'border-primary/50 bg-primary/10' : 'border-border'} ${state === 'Done' ? 'opacity-60' : ''}`}>
-                      <div className="w-20 shrink-0 text-center"><p className="font-display text-lg font-semibold leading-none">{slot.start}</p><p className="mt-1 text-[11px] text-muted-foreground">to {slot.end}</p></div>
-                      <div className="min-w-0 flex-1"><p className="truncate font-medium">{slot.subject}</p><p className="truncate text-xs text-muted-foreground">{slot.batch}{slot.teacher ? ` · ${slot.teacher}` : ''}{slot.room ? ` · Room ${slot.room}` : ''}</p></div>
-                      <StatusPill>{state}</StatusPill>
-                    </div>
-                  )
-                })}
-              </CardContent>
-            </Card>
-          )}
-
-          {allow('announcements') && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Megaphone className="size-4 text-primary" />Latest announcements</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                {(announcements ?? []).length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No announcements yet.</p> : (announcements ?? []).map((item: any) => (
-                  <article key={item.id} className="rounded-xl border border-border p-4">
-                    <div className="flex items-start justify-between gap-3"><h3 className="font-medium">{item.title}</h3><span className="shrink-0 text-xs text-muted-foreground">{formatDate(item.publish_at)}</span></div>
-                    <p className="mt-2 line-clamp-3 text-sm whitespace-pre-wrap text-muted-foreground">{item.message}</p>
-                  </article>
-                ))}
-                <Link href="/portal/announcements" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">All announcements<ArrowRight className="size-4" /></Link>
-              </CardContent>
-            </Card>
-          )}
+          <WeekStrip todayStr={todayStr} classCount={todaysClasses.length} />
+          <TodaysClasses classes={todaysClasses} />
+          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
+            <ActivityFeed events={result.productEvents} />
+          </div>
         </div>
 
+        {/* Middle: attendance dial, numbers, fee chart */}
         <div className="flex flex-col gap-4">
-          {allow('attendance') && (
-            <Card>
-              <CardHeader><CardTitle>Attendance</CardTitle><CardDescription>Across all recorded days</CardDescription></CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <div className="text-sm text-muted-foreground">
-                  <p><span className="font-semibold text-foreground">{present}</span> present</p>
-                  <p><span className="font-semibold text-foreground">{Math.max(0, totalAttendance - present)}</span> other</p>
-                  <Link href="/portal/attendance" className="mt-2 inline-flex items-center gap-1 text-primary hover:underline">View details<ArrowRight className="size-3.5" /></Link>
-                </div>
-                <ProgressRing id="portal-attendance" value={attendancePercent} label="present" />
-              </CardContent>
-            </Card>
-          )}
+          <StatCards
+            studentCount={result.studentCount}
+            attendanceRate={attendanceRate}
+            presentToday={presentToday}
+            markedToday={result.todayAttendance.length}
+            pendingFeesTotal={pendingFeesTotal}
+            monthlyCollected={monthlyCollected}
+            attendanceHref={canMarkAttendance ? '/attendance' : undefined}
+          />
+          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
+            <FeeCollectionChart data={feeChartData} />
+          </div>
+        </div>
 
-          {allow('results') && (
-            <Card>
-              <CardHeader><CardTitle>Recent results</CardTitle></CardHeader>
-              <CardContent>
-                {results?.length ? <PortalTable headers={['Test', 'Score']} rows={results.slice(0, 5).map((r: any) => [<div key={r.test_id}><p className="font-medium">{r.tests?.name ?? 'Test'}</p><p className="text-xs text-muted-foreground">{r.tests?.subject ?? '—'} · {formatDate(r.tests?.test_date)}</p></div>, <StatusPill key={`${r.test_id}-score`}>{r.marks_obtained}/{r.tests?.max_marks ?? '—'}</StatusPill>])} /> : <EmptyState text="Published results will appear here." />}
-              </CardContent>
-            </Card>
-          )}
+        {/* Right: greeting and AI assistant (first on phones) */}
+        <div className="order-first flex flex-col gap-4 xl:order-none">
+          <GreetingCard name={userContext?.fullName ?? ''} orgName={userContext?.organization.name ?? 'your center'} actions={quickActions} />
+          <div className="flex flex-1 flex-col [&>[data-slot=card]]:flex-1">
+            <AiAssistant />
+          </div>
         </div>
       </div>
 
-      {(context.role === 'parent' || (students?.length ?? 0) > 1) && (
-        <section>
-          <h2 className="mb-3 font-display text-lg font-semibold">Linked students</h2>
-          {students?.length ? <PortalTable headers={['Student', 'Code']} rows={students.map((s) => [<span className="font-medium" key={s.id}>{s.full_name}</span>, s.student_code || '—'])} /> : <EmptyState text="No student profile is linked to this account yet." />}
-        </section>
-      )}
+      <AttendanceChart data={attendanceChartData} />
     </div>
   )
 }
