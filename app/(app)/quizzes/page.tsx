@@ -14,12 +14,13 @@ import { createClient } from '@/lib/supabase/client'
 
 type Batch = { id: string; name: string }
 type Status = 'draft' | 'published' | 'closed'
-type Quiz = { id: string; title: string; description: string | null; batch_id: string | null; duration_minutes: number; status: Status; created_at: string }
+type Quiz = { id: string; title: string; description: string | null; batch_id: string | null; duration_minutes: number; status: Status; created_at: string; question_count: number | null }
 type DraftQuestion = { key: string; question: string; options: string[]; correct: number; marks: string }
 type DraftQuiz = { title: string; description: string; batch_id: string; duration_minutes: string; status: Status }
 type Attempt = { id: string; student_id: string; score: number | string; total: number | string; submitted_at: string }
 type View = 'list' | 'edit' | 'results'
 
+const MAX_QUESTIONS = 100
 const selectClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm'
 const letters = ['A', 'B', 'C', 'D']
 const statusLabels: Record<Status, string> = { draft: 'Draft', published: 'Published', closed: 'Closed' }
@@ -39,21 +40,39 @@ export default function QuizzesPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<DraftQuiz>(emptyDraft)
   const [questions, setQuestions] = useState<DraftQuestion[]>([newQuestion()])
+  const [countInput, setCountInput] = useState('1')
   const [locked, setLocked] = useState(false)
 
   const [resultsQuiz, setResultsQuiz] = useState<Quiz | null>(null)
   const [attempts, setAttempts] = useState<Attempt[]>([])
   const [studentNames, setStudentNames] = useState<Map<string, string>>(new Map())
 
+  // Keeps the "Number of questions" box in step when questions are added or removed one by one.
+  useEffect(() => { setCountInput(String(questions.length)) }, [questions.length])
+
   const load = useCallback(async () => {
     setLoading(true)
+    const quizFields = 'id, title, description, batch_id, duration_minutes, status, created_at'
+
+    async function fetchQuizzes(): Promise<{ error: { message: string } | null; data: Quiz[] }> {
+      // Each quiz comes back with the number of questions inside it, so a group of 10 shows as one card.
+      const withCount = await supabase.from('quizzes').select(`${quizFields}, quiz_questions(count)`).order('created_at', { ascending: false })
+      if (!withCount.error) {
+        const rows = (withCount.data ?? []) as unknown as (Omit<Quiz, 'question_count'> & { quiz_questions?: { count: number }[] })[]
+        return { error: null, data: rows.map(({ quiz_questions, ...quiz }) => ({ ...quiz, question_count: quiz_questions?.[0]?.count ?? 0 })) }
+      }
+      const plain = await supabase.from('quizzes').select(quizFields).order('created_at', { ascending: false })
+      const rows = (plain.data ?? []) as unknown as Omit<Quiz, 'question_count'>[]
+      return { error: plain.error, data: rows.map((quiz) => ({ ...quiz, question_count: null })) }
+    }
+
     const [quizResult, batchResult, attemptResult] = await Promise.all([
-      supabase.from('quizzes').select('id, title, description, batch_id, duration_minutes, status, created_at').order('created_at', { ascending: false }),
+      fetchQuizzes(),
       supabase.from('batches').select('id, name').order('name'),
       supabase.from('quiz_attempts').select('quiz_id'),
     ])
     if (quizResult.error) toast.error(`Unable to load quizzes: ${quizResult.error.message}`)
-    setQuizzes((quizResult.data ?? []) as Quiz[])
+    setQuizzes(quizResult.data)
     setBatches((batchResult.data ?? []) as Batch[])
     const counts: Record<string, number> = {}
     for (const row of (attemptResult.data ?? []) as { quiz_id: string }[]) counts[row.quiz_id] = (counts[row.quiz_id] ?? 0) + 1
@@ -101,6 +120,28 @@ export default function QuizzesPage() {
     setQuestions((current) => current.map((question) => (question.key === key ? { ...question, options: question.options.map((option, i) => (i === index ? value : option)) } : question)))
   }
 
+  // Makes the quiz hold exactly N questions: adds blank ones in one go, or trims from the end.
+  function applyCount() {
+    const target = Math.round(Number(countInput))
+    if (!Number.isFinite(target) || target < 1 || target > MAX_QUESTIONS) {
+      toast.error(`Enter a number from 1 to ${MAX_QUESTIONS}`)
+      setCountInput(String(questions.length))
+      return
+    }
+    if (target === questions.length) return
+    if (target > questions.length) {
+      setQuestions((current) => [...current, ...Array.from({ length: target - current.length }, newQuestion)])
+      return
+    }
+    const removed = questions.slice(target)
+    const hasContent = removed.some((question) => question.question.trim() || question.options.some((option) => option.trim()))
+    if (hasContent && !window.confirm(`Remove the last ${removed.length} question${removed.length === 1 ? '' : 's'}? Anything typed in them will be lost.`)) {
+      setCountInput(String(questions.length))
+      return
+    }
+    setQuestions((current) => current.slice(0, target))
+  }
+
   async function saveQuiz(event: React.FormEvent) {
     event.preventDefault()
     const title = draft.title.trim()
@@ -130,11 +171,11 @@ export default function QuizzesPage() {
     if (organization.error || !organization.data) { toast.error('Unable to identify your organization'); setSaving(false); return }
     const organizationId = organization.data as string
 
-    const quizFields = { title, description: draft.description.trim() || null, batch_id: draft.batch_id || null, duration_minutes: duration, status: draft.status }
+    const quizFieldsToSave = { title, description: draft.description.trim() || null, batch_id: draft.batch_id || null, duration_minutes: duration, status: draft.status }
     const quizId = editingId ?? crypto.randomUUID()
     const quizResult = editingId
-      ? await supabase.from('quizzes').update(quizFields).eq('id', quizId)
-      : await supabase.from('quizzes').insert({ id: quizId, organization_id: organizationId, ...quizFields })
+      ? await supabase.from('quizzes').update(quizFieldsToSave).eq('id', quizId)
+      : await supabase.from('quizzes').insert({ id: quizId, organization_id: organizationId, ...quizFieldsToSave })
     if (quizResult.error) { toast.error(`Unable to save quiz: ${quizResult.error.message}`); setSaving(false); return }
 
     if (!locked) {
@@ -149,7 +190,8 @@ export default function QuizzesPage() {
       }
     }
 
-    toast.success(editingId ? 'Quiz updated' : 'Quiz created')
+    const savedCount = locked ? null : prepared.length
+    toast.success(`${editingId ? 'Quiz updated' : 'Quiz created'}${savedCount !== null ? ` with ${savedCount} question${savedCount === 1 ? '' : 's'}` : ''}`)
     setSaving(false)
     setView('list')
     await load()
@@ -237,6 +279,14 @@ export default function QuizzesPage() {
               <div className="grid gap-2 sm:col-span-2"><Label htmlFor="quiz-description">Instructions (optional)</Label><Textarea id="quiz-description" rows={2} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></div>
               <div className="grid gap-2"><Label htmlFor="quiz-batch">For</Label><select id="quiz-batch" className={selectClass} value={draft.batch_id} onChange={(event) => setDraft({ ...draft, batch_id: event.target.value })}><option value="">All students</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select></div>
               <div className="grid gap-2"><Label htmlFor="quiz-duration">Time limit (minutes)</Label><Input id="quiz-duration" type="number" min="1" max="300" required value={draft.duration_minutes} onChange={(event) => setDraft({ ...draft, duration_minutes: event.target.value })} /></div>
+              <div className="grid gap-2">
+                <Label htmlFor="quiz-count">Number of questions</Label>
+                <div className="flex gap-2">
+                  <Input id="quiz-count" type="number" min="1" max={MAX_QUESTIONS} disabled={locked} value={countInput} onChange={(event) => setCountInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyCount() } }} />
+                  <Button type="button" variant="outline" disabled={locked} onClick={applyCount}>Set</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">Type 10 and press Set to get 10 blank questions at once. They are saved together as one quiz.</p>
+              </div>
               <div className="grid gap-2"><Label htmlFor="quiz-status">Status</Label><select id="quiz-status" className={selectClass} value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}>{(Object.keys(statusLabels) as Status[]).map((status) => <option key={status} value={status}>{statusLabels[status]}{status === 'published' ? ' (students can take it)' : ''}</option>)}</select></div>
             </CardContent>
           </Card>
@@ -246,7 +296,7 @@ export default function QuizzesPage() {
           {questions.map((question, index) => (
             <Card key={question.key} className={locked ? 'opacity-70' : undefined}>
               <CardHeader className="flex flex-row items-center justify-between gap-3">
-                <CardTitle className="text-base">Question {index + 1}</CardTitle>
+                <CardTitle className="text-base">Question {index + 1} <span className="font-normal text-muted-foreground">of {questions.length}</span></CardTitle>
                 {!locked && questions.length > 1 && <Button type="button" size="icon" variant="ghost" aria-label={`Remove question ${index + 1}`} onClick={() => setQuestions((current) => current.filter((item) => item.key !== question.key))}><Trash2 /></Button>}
               </CardHeader>
               <CardContent className="grid gap-4">
@@ -290,7 +340,10 @@ export default function QuizzesPage() {
               <CardHeader className="flex flex-row items-start justify-between gap-3">
                 <div>
                   <CardTitle className="text-base">{quiz.title}</CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">{quiz.duration_minutes} min · {batchNames.get(quiz.batch_id ?? '') ?? 'All students'} · {attemptCounts[quiz.id] ?? 0} attempt{(attemptCounts[quiz.id] ?? 0) === 1 ? '' : 's'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {quiz.question_count !== null && <>{quiz.question_count} question{quiz.question_count === 1 ? '' : 's'} · </>}
+                    {quiz.duration_minutes} min · {batchNames.get(quiz.batch_id ?? '') ?? 'All students'} · {attemptCounts[quiz.id] ?? 0} attempt{(attemptCounts[quiz.id] ?? 0) === 1 ? '' : 's'}
+                  </p>
                 </div>
                 <Badge variant={quiz.status === 'published' ? 'default' : 'secondary'}>{statusLabels[quiz.status]}</Badge>
               </CardHeader>
