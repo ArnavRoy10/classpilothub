@@ -2,20 +2,21 @@ import { NextResponse } from 'next/server'
 import { getUserContext } from '@/lib/supabase/user-context'
 import { createClient } from '@/lib/supabase/server'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { razorpay } from '@/lib/razorpay'
+import { getOrgRazorpay } from '@/lib/org-razorpay'
 
-// POST { studentFeeId } -> creates a Razorpay order for what is still unpaid on that fee.
+// POST { studentFeeId } -> creates a Razorpay order, on the CENTER'S OWN Razorpay account, for what is still unpaid on that fee.
 // The amount and the fee are decided here on the server, so the payer cannot change them.
 export async function POST(request: Request) {
   try {
-    if (!razorpay || !process.env.RAZORPAY_KEY_ID) {
-      return NextResponse.json({ error: 'Online payment is not set up yet. Please pay at the center.' }, { status: 503 })
-    }
-
     const context = await getUserContext()
     if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 })
     if (context.role !== 'student' && context.role !== 'parent') return NextResponse.json({ error: 'Only students and parents can pay from the portal.' }, { status: 403 })
     if (context.permissions.fees === false) return NextResponse.json({ error: 'You do not have access to fees.' }, { status: 403 })
+
+    // The money goes to the center's own Razorpay account, using the keys its owner saved in Settings → Payments.
+    const admin = getAdminClient()
+    const org = await getOrgRazorpay(admin, context.organization.id)
+    if (!org) return NextResponse.json({ error: 'Online payment is not set up for this center yet. Please pay at the center.' }, { status: 503 })
 
     const body = (await request.json().catch(() => null)) as { studentFeeId?: string } | null
     const feeId = String(body?.studentFeeId ?? '')
@@ -29,7 +30,6 @@ export async function POST(request: Request) {
     ])
     const allowed = new Set<string>([...(links ?? []).map((link) => String(link.student_id)), ...(profile?.student_id ? [String(profile.student_id)] : [])])
 
-    const admin = getAdminClient()
     const { data: fee } = await admin.from('student_fees').select('id, amount, status, student_id, organization_id').eq('id', feeId).maybeSingle()
     if (!fee || !allowed.has(String(fee.student_id)) || fee.organization_id !== context.organization.id) {
       return NextResponse.json({ error: 'Fee not found.' }, { status: 404 })
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
     // The fee is stored in the order's notes. The webhook reads it from there, not from anything the browser sends.
     const notes = { student_fee_id: String(fee.id), organization_id: String(fee.organization_id) }
-    const order = await razorpay.orders.create({
+    const order = await org.client.orders.create({
       amount: Math.round(remaining * 100),
       currency: 'INR',
       receipt: `fee_${String(fee.id).slice(0, 30)}`,
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     })
 
     return NextResponse.json({
-      keyId: process.env.RAZORPAY_KEY_ID,
+      keyId: org.keyId,
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
