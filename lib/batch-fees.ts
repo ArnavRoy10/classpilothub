@@ -45,16 +45,24 @@ async function selectIn<T>(admin: Admin, table: string, columns: string, column:
 }
 
 // Finds (or creates) the plan that automatic invoices are filed under.
-async function ensurePlan(admin: Admin, organizationId: string, defaultAmount: number): Promise<string | null> {
+async function ensurePlan(admin: Admin, organizationId: string, defaultAmount: number): Promise<{ id: string | null; error?: string }> {
   const { data: existing } = await admin.from('fee_plans').select('id').eq('organization_id', organizationId).eq('name', PLAN_NAME).limit(1).maybeSingle()
-  if (existing?.id) return existing.id as string
-  const { data, error } = await admin
-    .from('fee_plans')
-    .insert({ organization_id: organizationId, name: PLAN_NAME, amount: defaultAmount, frequency: 'monthly', status: 'active', description: 'Created automatically from each batch\'s monthly fee.' })
-    .select('id')
-    .single()
-  if (error) { console.error('Could not create the monthly batch fee plan:', error.message); return null }
-  return data.id as string
+  if (existing?.id) return { id: existing.id as string }
+
+  const base = { organization_id: organizationId, name: PLAN_NAME, amount: defaultAmount, frequency: 'monthly' }
+  const description = 'Created automatically from each batch\'s monthly fee.'
+  // First the same fields the Fees screen uses, then with a status, then the bare minimum.
+  const attempts = [{ ...base, description }, { ...base, description, status: 'active' }, base]
+  let lastError = 'unknown error'
+  for (const row of attempts) {
+    const { data, error } = await admin.from('fee_plans').insert(row).select('id').single()
+    if (!error && data?.id) return { id: data.id as string }
+    if (error) {
+      lastError = error.message
+      console.error('Could not create the monthly batch fee plan:', error.message)
+    }
+  }
+  return { id: null, error: lastError }
 }
 
 // Creates this month's invoice for every student whose batch has a monthly fee, then
@@ -115,8 +123,9 @@ export async function generateBatchFees(options: { admin: Admin; organizationId:
   if (dryRun || !todo.length) { result.created = dryRun ? todo.length : 0; return result }
 
   // 5. Create the invoices. The unique index makes a repeat run (or two at once) a no-op.
-  const planId = await ensurePlan(admin, organizationId, Math.max(...batches.map((batch) => batch.fee)))
-  if (!planId) return { ...result, error: 'Could not create the "Monthly batch fee" plan.' }
+  const plan = await ensurePlan(admin, organizationId, Math.max(...batches.map((batch) => batch.fee)))
+  if (!plan.id) return { ...result, error: `Could not create the "Monthly batch fee" plan: ${plan.error}` }
+  const planId = plan.id
   const created: { id: string; student_id: string; amount: number | string }[] = []
   for (let i = 0; i < todo.length; i += 100) {
     const { data, error } = await admin
