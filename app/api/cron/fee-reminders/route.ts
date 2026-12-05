@@ -106,16 +106,16 @@ export async function GET(request: Request) {
   if (request.headers.get('authorization') !== `Bearer ${secret}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const dryRun = new URL(request.url).searchParams.get('dryRun') === '1'
-  const apiKey = process.env.RESEND_API_KEY
-  if (!apiKey && !dryRun) return NextResponse.json({ error: 'Email delivery is not configured (RESEND_API_KEY).' }, { status: 503 })
-  const resend = apiKey ? new Resend(apiKey) : null
-  const from = `${SITE_NAME} <${process.env.RESEND_EMAIL_DOMAIN ? `no-reply@${process.env.RESEND_EMAIL_DOMAIN}` : 'onboarding@resend.dev'}>`
-
   const admin = getAdminClient()
   const today = todayInIndia()
 
-  // 0. Create this month's invoices from the batch fees first, so they are covered by the reminders below.
+  // 0. Create this month's invoices first. This runs before the email check, so invoices appear even if email is not set up yet.
   const generated = await generateForAllOrganizations(admin, dryRun).catch((error) => { console.error('Batch fee generation failed:', error); return null })
+
+  const apiKey = process.env.RESEND_API_KEY
+  if (!apiKey && !dryRun) return NextResponse.json({ error: 'Email delivery is not configured (RESEND_API_KEY).', generated }, { status: 503 })
+  const resend = apiKey ? new Resend(apiKey) : null
+  const from = `${SITE_NAME} <${process.env.RESEND_EMAIL_DOMAIN ? `no-reply@${process.env.RESEND_EMAIL_DOMAIN}` : 'onboarding@resend.dev'}>`
 
   // 1. Every unpaid invoice that is overdue or due within the next 3 days.
   const { data: feeData, error: feeError } = await admin
