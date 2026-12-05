@@ -4,9 +4,8 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
+import { getRazorpay, loadRazorpayScript, upiFirstConfig } from '@/lib/razorpay-client'
 
-type RazorpayInstance = { open: () => void; on: (event: string, handler: (response: { error?: { description?: string } }) => void) => void }
-type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayInstance
 type OrderResult = {
   keyId?: string
   orderId?: string
@@ -18,23 +17,8 @@ type OrderResult = {
   error?: string
 }
 
-function getRazorpay() {
-  return (window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay
-}
-
-function loadRazorpayScript() {
-  return new Promise<boolean>((resolve) => {
-    if (getRazorpay()) return resolve(true)
-    const script = document.createElement('script')
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    script.onload = () => resolve(true)
-    script.onerror = () => resolve(false)
-    document.body.appendChild(script)
-  })
-}
-
-// Opens Razorpay's checkout. On a phone it lists the UPI apps that are installed (Google Pay, PhonePe, Paytm, BHIM...).
-// The person picks one, the phone asks to open it, and the payment is approved inside that app.
+// Opens Razorpay's checkout with UPI first: pick an installed UPI app (Google Pay, PhonePe, Paytm, BHIM...)
+// or enter a UPI ID and approve the request in the UPI app. Cards and netbanking remain as other options.
 export function PayFeeButton({ feeId, amountText }: { feeId: string; amountText: string }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -60,6 +44,7 @@ export function PayFeeButton({ feeId, amountText }: { feeId: string; amountText:
           description: order.description ?? 'Fee payment',
           prefill: order.prefill ?? {},
           theme: { color: '#5b8cff' },
+          config: upiFirstConfig,
           handler: () => resolve(),
           modal: { ondismiss: () => reject(new Error('dismissed')) },
         })
@@ -88,7 +73,7 @@ export function PayFeeButton({ feeId, amountText }: { feeId: string; amountText:
       className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium whitespace-nowrap text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
     >
       {busy ? <Loader2 className="size-4 animate-spin" /> : <Smartphone className="size-4" />}
-      Pay {amountText}
+      Pay {amountText} with UPI
     </button>
   )
 }
