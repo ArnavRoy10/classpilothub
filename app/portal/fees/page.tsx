@@ -1,6 +1,7 @@
 import { getUserContext } from '@/lib/supabase/user-context'
 import { createClient } from '@/lib/supabase/server'
-import { razorpay } from '@/lib/razorpay'
+import { getAdminClient } from '@/lib/supabase/admin'
+import { isOrgRazorpayConnected } from '@/lib/org-razorpay'
 import { PortalHeader, PortalTable, EmptyState, StatusPill, formatDate, money, StatCard } from '@/components/portal/portal-shell'
 import { PayFeeButton } from '@/components/portal/pay-fee-button'
 
@@ -28,8 +29,8 @@ export default async function PortalFeesPage() {
   for (const payment of payments ?? []) paidByFee.set(payment.student_fee_id, (paidByFee.get(payment.student_fee_id) ?? 0) + Number(payment.amount))
   const remainingOf = (fee: { id: string; amount: number | string }) => Math.round((Number(fee.amount) - (paidByFee.get(fee.id) ?? 0)) * 100) / 100
 
-  // The Pay button only appears when online payment is set up for the center.
-  const canPay = Boolean(razorpay)
+  // The Pay button only appears when this center has connected its own Razorpay account.
+  const canPay = await isOrgRazorpayConnected(getAdminClient(), context!.organization.id)
 
   // Automatic monthly invoices are named by month; manual ones keep the short id.
   const labelOf = (fee: { id: string; billing_month?: string | null }) => fee.billing_month ? `Monthly fee · ${new Date(`${fee.billing_month}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}` : fee.id.slice(0, 8)
@@ -37,7 +38,7 @@ export default async function PortalFeesPage() {
 
   return (
     <>
-      <PortalHeader title="Fees" description={canPay ? 'Your fee balances and payment history. Pay with any UPI app.' : 'Read-only fee balances and payment history.'} />
+      <PortalHeader title="Fees" description={canPay ? 'Your fee balances and payment history. Pay with any UPI app, UPI ID, net banking, wallet or card.' : 'Read-only fee balances and payment history.'} />
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Total fee" value={money(total)} />
         <StatCard label="Amount paid" value={money(paid)} />
