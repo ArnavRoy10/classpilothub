@@ -18,20 +18,21 @@ export function loadRazorpayScript() {
   })
 }
 
-// Puts UPI first in Razorpay's checkout:
-//   - on a phone: the installed UPI apps (Google Pay, PhonePe, Paytm, BHIM...), the person picks one and approves inside it
-//   - "enter UPI ID": a request is sent to their UPI app to approve
-//   - on a computer: a QR code to scan
-// Cards and netbanking stay available below. To show UPI only, change show_default_blocks to false.
+// What the payer sees in Razorpay's checkout, in this order:
+//   1. UPI: the installed UPI apps (Google Pay, PhonePe, Paytm, BHIM...) on a phone, "enter UPI ID", or a QR code on a computer
+//   2. Bank account (net banking)
+//   3. Wallets
+//   4. Cards
+// Each method must also be switched on in the center's Razorpay dashboard (Settings → Payment Methods).
 export const upiFirstConfig = {
   display: {
     blocks: {
-      upi: {
-        name: 'Pay with UPI',
-        instruments: [{ method: 'upi', flows: ['intent', 'collect', 'qr'] }],
-      },
+      upi: { name: 'Pay with UPI', instruments: [{ method: 'upi', flows: ['intent', 'collect', 'qr'] }] },
+      netbanking: { name: 'Pay with bank account', instruments: [{ method: 'netbanking' }] },
+      wallet: { name: 'Pay with wallet', instruments: [{ method: 'wallet' }] },
+      card: { name: 'Pay with card', instruments: [{ method: 'card' }] },
     },
-    sequence: ['block.upi'],
-    preferences: { show_default_blocks: true },
+    sequence: ['block.upi', 'block.netbanking', 'block.wallet', 'block.card'],
+    preferences: { show_default_blocks: false },
   },
 }
