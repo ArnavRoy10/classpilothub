@@ -5,34 +5,18 @@ import { toast } from 'sonner'
 import { Loader2, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatINR, type PlanId } from '@/lib/plans'
+import { getRazorpay, loadRazorpayScript, upiFirstConfig } from '@/lib/razorpay-client'
 
-type RazorpayInstance = { open: () => void; on: (event: string, handler: (response: { error?: { description?: string } }) => void) => void }
-type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayInstance
 type OrderResult = { keyId?: string; orderId?: string; amount?: number; currency?: string; description?: string; error?: string; detail?: string | null }
 type Status = { kind?: string; periodEnd?: string | null }
-
-function getRazorpay() {
-  return (window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay
-}
-
-function loadRazorpayScript() {
-  return new Promise<boolean>((resolve) => {
-    if (getRazorpay()) return resolve(true)
-    const script = document.createElement('script')
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    script.onload = () => resolve(true)
-    script.onerror = () => resolve(false)
-    document.body.appendChild(script)
-  })
-}
 
 async function readStatus(): Promise<Status> {
   const response = await fetch('/api/billing/status', { cache: 'no-store' })
   return (await response.json()) as Status
 }
 
-// One-month payment through Razorpay's checkout. On a phone it lists the installed UPI apps
-// (Google Pay, PhonePe, Paytm, BHIM). The plan is activated by the webhook once the payment is confirmed.
+// One-month payment through Razorpay's checkout with UPI first: pick an installed UPI app (Google Pay, PhonePe,
+// Paytm, BHIM) or enter a UPI ID. The plan is activated by the webhook once the payment is confirmed.
 export function PayByUpiAppButton({ plan, amount }: { plan: PlanId; amount: number }) {
   const [busy, setBusy] = useState(false)
 
@@ -59,6 +43,7 @@ export function PayByUpiAppButton({ plan, amount }: { plan: PlanId; amount: numb
           name: 'ClassPilotHub',
           description: order.description ?? 'Plan payment',
           theme: { color: '#5b8cff' },
+          config: upiFirstConfig,
           handler: () => resolve(),
           modal: { ondismiss: () => reject(new Error('dismissed')) },
         })
@@ -86,7 +71,7 @@ export function PayByUpiAppButton({ plan, amount }: { plan: PlanId; amount: numb
   return (
     <Button variant="outline" className="w-full" disabled={busy} onClick={pay}>
       {busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Smartphone data-icon="inline-start" />}
-      Pay {formatINR(amount)} with UPI app
+      Pay {formatINR(amount)} with UPI
     </Button>
   )
 }
