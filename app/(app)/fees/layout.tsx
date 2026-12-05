@@ -1,6 +1,6 @@
 import { getUserContext } from '@/lib/supabase/user-context'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { orpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63 } from '@/lib/billing-gate'
+import { getOrganizationBillingState } from '@/lib/billing-gate'
 import { generateBatchFees } from '@/lib/batch-fees'
 
 export const dynamic = 'force-dynamic'
@@ -10,8 +10,8 @@ export default async function FeesLayout({ children }: { children: React.ReactNo
   try {
     const context = await getUserContext()
     if (context && ['owner', 'admin'].includes(context.role)) {
-      const locked = await orpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63()
-      if (!locked) await generateBatchFees({ admin: getAdminClient(), organizationId: context.organization.id })
+      const billing = await getOrganizationBillingState(context.organization.id, context.organization.plan)
+      if (billing.kind !== 'suspended') await generateBatchFees({ admin: getAdminClient(), organizationId: context.organization.id })
     }
   } catch (error) {
     console.error('Automatic fee generation failed:', error)
