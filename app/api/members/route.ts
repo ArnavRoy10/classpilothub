@@ -4,7 +4,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { orpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63 } from '@/lib/billing-gate'
 import { cleanPermissions, type MemberType } from '@/lib/permissions'
 import { linkStudentToBatch, resolveBatch, type ResolvedBatch } from '@/lib/batch-assign'
-
+import { generateBatchFees } from '@/lib/batch-fees'
 // Owner / admin only: create, inspect, update and remove teacher and student logins.
 // Everything here runs on the server with the service-role client, after checking who is asking.
 
@@ -167,7 +167,10 @@ export async function POST(request: Request) {
   }
 
   // 4. put the student in the batch so they show up on the Batches page
-  const warning = kind === 'student' && batch ? await linkStudentToBatch(admin, record.id, batch) : null
+   const warning = kind === 'student' && batch ? await linkStudentToBatch(admin, record.id, batch) : null    // 5. create this month's invoice now, so it shows on the Fees screen and the student's portal   if (kind === 'student' && batch) await generateBatchFees({ admin, organizationId: caller.organizationId }).catch((error) => console.error('Fee generation failed:', error))    // 5. create this month's invoice now, so it shows on the Fees screen and the student's portal   if (kind === 'student' && batch) await generateBatchFees({ admin, organizationId: caller.organizationId }).catch((error) => console.error('Fee generation failed:', error))    // 5. create this month's invoice now, so it shows on the Fees screen and the student's portal   if (kind === 'student' && batch) await generateBatchFees({ admin, organizationId: caller.organizationId }).catch((error) => console.error('Fee generation failed:', error))
+
+  // 5. create this month's invoice now, so it shows on the Fees screen and the student's portal
+  if (kind === 'student' && batch) await generateBatchFees({ admin, organizationId: caller.organizationId }).catch((error) => console.error('Fee generation failed:', error))
 
   return NextResponse.json({ id: record.id, userId, batch: batch?.name ?? null, createdBatch: batch?.created ?? false, warning })
 }
