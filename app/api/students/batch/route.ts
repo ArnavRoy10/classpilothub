@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getUserContext } from '@/lib/supabase/user-context'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { orpZELkorMwhkkpShF5PvT8YnqRCupnLTNG } from '@/lib/billing-gate'
+import { getOrganizationBillingState } from '@/lib/billing-gate'
 import { hasPermission } from '@/lib/permissions'
 import { linkStudentToBatch, resolveBatch } from '@/lib/batch-assign'
 import { generateBatchFees } from '@/lib/batch-fees'
@@ -11,8 +11,11 @@ export async function POST(request: Request) {
   const context = await getUserContext()
   if (!context) return NextResponse.json({ error: 'Please sign in again.' }, { status: 401 })
   if (!hasPermission(context, 'students')) return NextResponse.json({ error: 'You do not have access to students.' }, { status: 403 })
-  const suspended = await orpZELkorMwhkkpShF5PvT8YnqRCupnLTNG()
-  if (suspended) return suspended
+
+  const billing = await getOrganizationBillingState(context.organization.id, context.organization.plan)
+  if (billing.kind === 'suspended') {
+    return NextResponse.json({ error: 'Your organisation is suspended because of an unpaid bill. The owner can pay from the billing page to reactivate it.' }, { status: 402 })
+  }
 
   const body = (await request.json().catch(() => null)) as { studentId?: string; batchId?: string; newBatchName?: string; newBatchMonthlyFee?: number | string | null } | null
   const studentId = String(body?.studentId ?? '')
